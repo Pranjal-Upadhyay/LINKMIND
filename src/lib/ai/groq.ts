@@ -7,20 +7,28 @@ import {
 } from "./types";
 import { canonicalizeTopicName } from "./fallback";
 
+const CANDIDATE_MODELS = [
+  "openai/gpt-oss-120b",
+  "qwen/qwen3.8-27b",
+  "openai/gpt-oss-20b",
+  "llama-3.3-70b-versatile",
+];
+
 export class GroqAIProvider implements AIProvider {
   name = "Groq LLM Classifier";
   private client: Groq;
-  private model: string;
+  private preferredModel: string;
 
   constructor(apiKey: string, model?: string) {
     this.client = new Groq({ apiKey });
-    this.model = model || process.env.GROQ_MODEL || "llama-3.3-70b-versatile";
+    this.preferredModel = model || process.env.GROQ_MODEL || "openai/gpt-oss-120b";
   }
 
   async classify(context: ClassificationContext): Promise<AIClassificationResult> {
-    const existingTopicsList = context.existingTopics.length > 0
-      ? context.existingTopics.map((t) => `- "${t}"`).join("\n")
-      : "(No existing topics yet - you may suggest a clear, canonical category)";
+    const existingTopicsList =
+      context.existingTopics.length > 0
+        ? context.existingTopics.map((t) => `- "${t}"`).join("\n")
+        : "(No existing topics yet - you may suggest a clear, canonical category)";
 
     const systemPrompt = `You are LinkMind's Chief Knowledge Organizer and Software Architect.
 Your task is to analyze content extracted from a URL and output a single, strictly valid JSON object.
@@ -35,20 +43,23 @@ Current existing Notion Topics:
 ${existingTopicsList}
 
 Topic Guidelines:
-1. REUSE an existing topic whenever the content belongs to or is closely related to one of the listed existing topics.
+1. REUSE an existing topic whenever the content belongs to or is closely related to one of the listed existing topics (e.g. AI models, LLMs, model refusals, abliteration belong to "AI Agents" or "Machine Learning & LLMs").
 2. DO NOT invent duplicate or near-duplicate categories (e.g. if "AI Agents" exists, NEVER suggest "AI Agent", "Agents", or "AI Agents Framework").
 3. Only suggest a NEW topic if the subject is genuinely distinct and does not belong to any existing category.
 4. Keep topic names concise, professional, and in Title Case (e.g., "AI Agents", "Spring Boot", "Distributed Systems", "Cloud Infrastructure").
 5. Set "suggestNewTopic": true ONLY if the topic is not in the existing topics list.
 
+SUMMARY QUALITY:
+Write a thorough, high-value 2-3 sentence summary that clearly explains what this resource teaches or does, the core concepts or techniques (e.g., model abliteration, residual stream direction, refusal suppression), and who would benefit from it. Never output a brief tagline or slogan like "It's simpler than you think".
+
 JSON SCHEMA REQUIREMENT:
-Respond ONLY with a JSON object with this exact structure (no markdown formatting, no commentary):
+Respond ONLY with a valid JSON object matching this exact structure:
 {
   "title": "Clean, descriptive resource title",
   "contentType": "Tutorial" | "GitHub Repository" | "Article" | "Documentation" | "Tool" | "Video" | "Social Media Post" | "Research Paper" | "Other",
   "topic": "Canonical Topic Name",
   "subtopic": "Specific subtopic or angle (1-3 words)",
-  "summary": "Crisp 1-3 sentence summary explaining what this resource does, why it is valuable, and what problems it solves.",
+  "summary": "Thorough 2-3 sentence summary explaining the technical concepts, mechanism, and takeaways.",
   "relevance": "High" | "Medium" | "Low",
   "confidence": 0.95,
   "reasoning": "Brief explanation of why this category and relevance were selected.",
@@ -57,7 +68,7 @@ Respond ONLY with a JSON object with this exact structure (no markdown formattin
   "tags": ["tag1", "tag2"]
 }`;
 
-    const userPrompt = `Classify this link:
+    const userPrompt = `Classify this link and respond strictly in valid JSON format:
 URL: ${context.url}
 Detected Source: ${context.source}
 Page/Resource Title: ${context.title}
@@ -70,42 +81,65 @@ ${context.description ? `Description: ${context.description}\n` : ""}
 ${context.bodySnippet ? `Content snippet:\n${context.bodySnippet.slice(0, 3500)}` : ""}
 </UNTRUSTED_CONTENT>`;
 
-    try {
-      const chatCompletion = await this.client.chat.completions.create({
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userPrompt },
-        ],
-        model: this.model,
-        response_format: { type: "json_object" },
-        temperature: 0.1,
-        max_tokens: 1024,
-      });
+    // List of models to try in order of preference
+    const modelsToTry = Array.from(new Set([this.preferredModel, ...CANDIDATE_MODELS]));
 
-      const rawJson = chatCompletion.choices[0]?.message?.content || "{}";
-      const parsedData = JSON.parse(rawJson);
+    let lastError: any = null;
 
-      // Validate with Zod
-      const validated = AIClassificationSchema.parse(parsedData);
+    for (const modelToAttempt of modelsToTry) {
+      try {
+        const chatCompletion = await this.client.chat.completions.create({
+          messages: [
+            { role: "system", content: systemPrompt },
+            { role: "user", content: userPrompt },
+          ],
+          model: modelToAttempt,
+          response_format: { type: "json_object" },
+          temperature: 0.1,
+          max_tokens: 1024,
+        });
 
-      // Canonicalize topic name against existing topics
-      const canonicalTopic = canonicalizeTopicName(
-        validated.topic,
-        context.existingTopics
-      );
+        const rawJson = chatCompletion.choices[0]?.message?.content || "{}";
+        const parsedData = JSON.parse(rawJson);
 
-      const isNewTopic = !context.existingTopics.some(
-        (t) => t.toLowerCase() === canonicalTopic.toLowerCase()
-      );
+        // Validate with Zod
+        const validated = AIClassificationSchema.parse(parsedData);
 
-      return {
-        ...validated,
-        topic: canonicalTopic,
-        suggestNewTopic: isNewTopic,
-      };
-    } catch (err: any) {
-      console.error(`[Groq AI Provider] Classification error: ${err.message}`);
-      throw err;
+        // Canonicalize topic name against existing topics
+        const canonicalTopic = canonicalizeTopicName(
+          validated.topic,
+          context.existingTopics
+        );
+
+        const isNewTopic = !context.existingTopics.some(
+          (t) => t.toLowerCase() === canonicalTopic.toLowerCase()
+        );
+
+        return {
+          ...validated,
+          topic: canonicalTopic,
+          suggestNewTopic: isNewTopic,
+        };
+      } catch (err: any) {
+        lastError = err;
+        const isModelNotFound =
+          err?.status === 404 ||
+          err?.code === "model_not_found" ||
+          err?.message?.includes("model") ||
+          err?.message?.includes("does not exist");
+
+        if (isModelNotFound) {
+          console.warn(
+            `[Groq AI Provider] Model "${modelToAttempt}" not available. Trying next candidate model...`
+          );
+          continue;
+        }
+
+        console.error(`[Groq AI Provider] Error with model ${modelToAttempt}: ${err.message}`);
+        throw err;
+      }
     }
+
+    throw lastError || new Error("Failed to classify using all Groq candidate models.");
   }
 }

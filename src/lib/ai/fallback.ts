@@ -39,6 +39,65 @@ export function canonicalizeTopicName(topic: string, existingTopics: string[]): 
     .join(" ");
 }
 
+/**
+ * Extracts a high-quality, substantive summary from description and body text,
+ * preventing one-line slogans from becoming the summary.
+ */
+function extractSubstantiveSummary(
+  title: string,
+  desc: string,
+  body: string,
+  topic: string,
+  contentType: string
+): string {
+  const cleanDesc = (desc || "").trim();
+
+  // If description is rich (>= 65 chars) and not a short tagline, use it
+  if (
+    cleanDesc.length >= 65 &&
+    !cleanDesc.toLowerCase().startsWith("it's simpler") &&
+    !cleanDesc.toLowerCase().startsWith("just another")
+  ) {
+    return cleanDesc.slice(0, 350);
+  }
+
+  // Look for explanatory sentences in the body
+  if (body) {
+    const sentences = body
+      .split(/(?<=[.?!])\s+/)
+      .map((s) => s.trim())
+      .filter(
+        (s) =>
+          s.length > 40 &&
+          s.length < 250 &&
+          !s.includes("Cookie") &&
+          !s.includes("Sign in") &&
+          !s.includes("min read")
+      );
+
+    // Look for definitional or explanatory sentences
+    const substantive = sentences.find((s) =>
+      /removes|allows|provides|explains|discusses|enables|weights|architecture|framework|tutorial|technique|model/i.test(
+        s
+      )
+    );
+
+    if (substantive) {
+      return substantive.length > 80
+        ? substantive
+        : `${title}: ${substantive}`;
+    }
+
+    if (sentences.length > 0) {
+      return `${title}: ${sentences.slice(0, 2).join(" ")}`.slice(0, 320);
+    }
+  }
+
+  return cleanDesc.length > 10
+    ? `${title} — ${cleanDesc}`
+    : `In-depth ${contentType.toLowerCase()} examining core principles and technical implementation in ${topic}.`;
+}
+
 export class HeuristicAIProvider implements AIProvider {
   name = "Heuristic AI Classifier (Rule-based Fallback)";
 
@@ -68,18 +127,50 @@ export class HeuristicAIProvider implements AIProvider {
     // Determine Topic with robust word boundaries
     let rawTopic = "Software Engineering";
     let subtopic = "";
-    let confidence = 0.82;
+    let confidence = 0.84;
     let reasoning = "Heuristic rule matching on content keywords and domain metadata.";
 
     const hasWord = (word: string) => new RegExp(`\\b${word}\\b`, "i").test(fullText);
 
-    if (fullText.includes("agent") || fullText.includes("autonomous") || fullText.includes("multi-agent")) {
-      rawTopic = "AI Agents";
-      subtopic = "Agent Frameworks & Automation";
-      confidence = 0.88;
+    // AI & Machine Learning & LLM Safety (Highest priority for AI/model content)
+    if (
+      fullText.includes("abliteration") ||
+      fullText.includes("refusal") ||
+      fullText.includes("ai model") ||
+      fullText.includes("language model") ||
+      fullText.includes("hugging face") ||
+      fullText.includes("deepseek") ||
+      fullText.includes("qwen") ||
+      fullText.includes("fine-tuning") ||
+      fullText.includes("neural network") ||
+      fullText.includes("agent") ||
+      fullText.includes("autonomous") ||
+      fullText.includes("multi-agent") ||
+      fullText.includes("prompt injection") ||
+      hasWord("llm") ||
+      hasWord("llms")
+    ) {
+      rawTopic = context.existingTopics.includes("AI Agents")
+        ? "AI Agents"
+        : "AI & Machine Learning";
+      subtopic =
+        fullText.includes("abliteration") || fullText.includes("refusal")
+          ? "Model Abliteration & AI Safety"
+          : "Language Models & Reasoning";
+      confidence = 0.92;
+      reasoning = "Identified artificial intelligence, large language model, or refusal/abliteration concepts.";
+    } else if (
+      fullText.includes("spring boot") ||
+      fullText.includes("spring framework") ||
+      (hasWord("spring") && hasWord("java")) ||
+      (hasWord("java") && !hasWord("javascript"))
+    ) {
+      rawTopic = "Spring Boot";
+      subtopic = "Java Backend";
+      confidence = 0.89;
     } else if (
       fullText.includes("next.js") ||
-      fullText.includes("react") ||
+      (hasWord("react") && !fullText.includes("reaction")) ||
       fullText.includes("frontend") ||
       hasWord("vue") ||
       hasWord("svelte")
@@ -88,15 +179,6 @@ export class HeuristicAIProvider implements AIProvider {
       subtopic = "Modern Web UI";
       confidence = 0.88;
     } else if (
-      fullText.includes("spring boot") ||
-      fullText.includes("spring framework") ||
-      hasWord("spring") ||
-      (hasWord("java") && !hasWord("javascript"))
-    ) {
-      rawTopic = "Spring Boot";
-      subtopic = "Java Backend";
-      confidence = 0.89;
-    } else if (
       fullText.includes("microservice") ||
       fullText.includes("distributed system") ||
       fullText.includes("cloud native")
@@ -104,16 +186,6 @@ export class HeuristicAIProvider implements AIProvider {
       rawTopic = "System Architecture";
       subtopic = "Microservices & Distributed Design";
       confidence = 0.86;
-    } else if (
-      fullText.includes("llm") ||
-      fullText.includes("groq") ||
-      fullText.includes("openai") ||
-      fullText.includes("machine learning") ||
-      fullText.includes("deep learning")
-    ) {
-      rawTopic = "Machine Learning & LLMs";
-      subtopic = "Language Models";
-      confidence = 0.87;
     } else if (
       fullText.includes("database") ||
       fullText.includes("postgres") ||
@@ -126,7 +198,8 @@ export class HeuristicAIProvider implements AIProvider {
     } else if (
       fullText.includes("security") ||
       fullText.includes("vulnerability") ||
-      fullText.includes("cve")
+      fullText.includes("cve") ||
+      fullText.includes("cybersecurity")
     ) {
       rawTopic = "Cybersecurity";
       subtopic = "Application Security";
@@ -151,17 +224,27 @@ export class HeuristicAIProvider implements AIProvider {
     // Relevance calculation
     let relevance: typeof RelevanceEnum._type = "Medium";
     const stars = context.metadata?.stars || 0;
-    if (stars > 500 || fullText.includes("production") || fullText.includes("architecture")) {
+    if (
+      stars > 500 ||
+      fullText.includes("production") ||
+      fullText.includes("architecture") ||
+      fullText.includes("cybersecurity") ||
+      fullText.includes("frontier")
+    ) {
       relevance = "High";
     } else if (fullText.includes("beginner") || fullText.includes("deprecated")) {
       relevance = "Low";
     }
 
-    // Summary synthesis
+    // High quality summary synthesis
     const titleClean = context.title.replace(/[\n\r]+/g, " ").trim();
-    let summary = context.description
-      ? context.description.slice(0, 300)
-      : `Useful ${contentType.toLowerCase()} on ${finalTopic}: ${titleClean}`;
+    let summary = extractSubstantiveSummary(
+      titleClean,
+      context.description,
+      context.bodySnippet,
+      finalTopic,
+      contentType
+    );
 
     if (context.userNotes) {
       summary += ` (Context: ${context.userNotes})`;
