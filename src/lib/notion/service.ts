@@ -568,13 +568,17 @@ export async function getDashboardStats(): Promise<{
     }
   });
 
-  // Also include topics defined in schema that may have 0 links
-  const schemaTopics = await getExistingTopicOptions();
-  schemaTopics.forEach((t) => {
-    if (topicCounts[t] === undefined) {
-      topicCounts[t] = 0;
-    }
-  });
+  // Also include topics defined in schema that may have 0 links (graceful fallback)
+  try {
+    const schemaTopics = await getExistingTopicOptions();
+    schemaTopics.forEach((t) => {
+      if (topicCounts[t] === undefined) {
+        topicCounts[t] = 0;
+      }
+    });
+  } catch (err: any) {
+    console.warn("[getDashboardStats] Schema topic fetch skipped:", err.message);
+  }
 
   const topics: NotionTopicStats[] = Object.entries(topicCounts)
     .map(([name, count]) => ({ name, count }))

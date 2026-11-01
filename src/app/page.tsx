@@ -17,9 +17,12 @@ import {
   ShieldAlert,
   Sparkles,
   TrendingUp,
+  X,
 } from "lucide-react";
 import { LinkCard } from "@/components/LinkCard";
 import { NotionLinkRecord } from "@/lib/notion/types";
+import { ContentTypeIcon } from "@/components/ContentTypeIcon";
+import { RelevanceBadge, StatusBadge } from "@/components/StatusBadge";
 
 interface DashboardStats {
   totalLinks: number;
@@ -37,14 +40,18 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [quickUrl, setQuickUrl] = useState("");
   const [quickProcessing, setQuickProcessing] = useState(false);
-  const [quickMessage, setQuickMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const [quickProgressStep, setQuickProgressStep] = useState<string | null>(null);
+  const [quickMessage, setQuickMessage] = useState<{ type: "success" | "error" | "info"; text: string } | null>(null);
+  const [quickResult, setQuickResult] = useState<any | null>(null);
 
   const fetchStats = async () => {
     try {
       setLoading(true);
       const res = await fetch("/api/stats");
-      const data = await res.json();
-      setStats(data);
+      if (res.ok) {
+        const data = await res.json();
+        setStats(data);
+      }
     } catch (err: any) {
       console.error("Failed to load dashboard:", err);
     } finally {
@@ -58,16 +65,19 @@ export default function DashboardPage() {
 
   const handleQuickSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!quickUrl.trim()) return;
+    const targetUrl = quickUrl.trim();
+    if (!targetUrl) return;
 
     setQuickProcessing(true);
     setQuickMessage(null);
+    setQuickResult(null);
+    setQuickProgressStep("Extracting content from link and running AI taxonomy classification...");
 
     try {
       const res = await fetch("/api/process", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: quickUrl.trim() }),
+        body: JSON.stringify({ url: targetUrl }),
       });
 
       const data = await res.json();
@@ -75,27 +85,36 @@ export default function DashboardPage() {
         throw new Error(data.error || "Failed to process link.");
       }
 
-      setQuickMessage({
-        type: "success",
-        text: data.data.isDuplicate
-          ? "Duplicate detected! Link already exists in Notion."
-          : `Saved "${data.data.classification?.title}" under topic "${data.data.classification?.topic}".`,
-      });
-      setQuickUrl("");
+      setQuickResult(data.data);
+
+      if (data.data.isDuplicate) {
+        setQuickMessage({
+          type: "info",
+          text: `Duplicate detected! This resource already exists in your Notion database under "${data.data.existingRecord?.topic || "Saved"}".`,
+        });
+      } else {
+        setQuickMessage({
+          type: "success",
+          text: `Successfully saved to Notion under topic "${data.data.classification?.topic}"!`,
+        });
+        setQuickUrl("");
+      }
+
       fetchStats();
     } catch (err: any) {
       setQuickMessage({
         type: "error",
-        text: err.message || "Failed to process URL.",
+        text: err.message || "Failed to process URL. Please check the link and try again.",
       });
     } finally {
       setQuickProcessing(false);
+      setQuickProgressStep(null);
     }
   };
 
   return (
     <div className="space-y-8 animate-in fade-in duration-300">
-      {/* Top Banner / Fast Ingest */}
+      {/* Top Banner */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b border-border">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2.5">
@@ -117,32 +136,47 @@ export default function DashboardPage() {
       </div>
 
       {/* Fast Ingestion Bar */}
-      <div className="rounded-2xl border border-primary/20 bg-gradient-to-r from-primary/5 via-card to-card p-5 shadow-sm">
+      <div className="rounded-2xl border border-primary/20 bg-gradient-to-r from-primary/5 via-card to-card p-5 shadow-sm space-y-4">
         <form onSubmit={handleQuickSubmit} className="space-y-3">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-primary">
-            <Sparkles className="h-4 w-4" />
-            <span>Fast Ingest — Paste Any URL to Auto-Classify</span>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-primary">
+              <Sparkles className="h-4 w-4" />
+              <span>Fast Ingest — Paste Any URL to Auto-Classify</span>
+            </div>
+            {quickResult && (
+              <button
+                type="button"
+                onClick={() => {
+                  setQuickResult(null);
+                  setQuickMessage(null);
+                }}
+                className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1"
+              >
+                <X className="h-3.5 w-3.5" />
+                <span>Dismiss</span>
+              </button>
+            )}
           </div>
 
           <div className="flex flex-col sm:flex-row gap-2">
             <input
-              type="url"
+              type="text"
               required
-              placeholder="Paste GitHub repo, article, tutorial, YouTube video, or X post..."
+              placeholder="Paste Google Doc, GitHub repo, article, tutorial, YouTube video, or X post..."
               value={quickUrl}
               onChange={(e) => setQuickUrl(e.target.value)}
               disabled={quickProcessing}
-              className="flex-1 px-4 py-2.5 text-sm bg-background border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
+              className="flex-1 px-4 py-2.5 text-sm bg-background border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary disabled:opacity-60"
             />
             <button
               type="submit"
               disabled={quickProcessing || !quickUrl.trim()}
-              className="px-6 py-2.5 rounded-xl bg-primary text-primary-foreground font-medium text-sm hover:opacity-90 transition-all flex items-center justify-center gap-2 disabled:opacity-50 shrink-0"
+              className="px-6 py-2.5 rounded-xl bg-primary text-primary-foreground font-medium text-sm hover:opacity-90 transition-all flex items-center justify-center gap-2 disabled:opacity-50 shrink-0 shadow-sm"
             >
               {quickProcessing ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Analyzing...</span>
+                  <span>Processing...</span>
                 </>
               ) : (
                 <>
@@ -153,11 +187,22 @@ export default function DashboardPage() {
             </button>
           </div>
 
+          {/* Live Progress Step */}
+          {quickProcessing && quickProgressStep && (
+            <div className="p-3 rounded-xl bg-primary/10 border border-primary/20 text-xs font-medium text-foreground flex items-center gap-2.5 animate-pulse">
+              <Loader2 className="h-4 w-4 animate-spin text-primary shrink-0" />
+              <span>{quickProgressStep}</span>
+            </div>
+          )}
+
+          {/* Banner message */}
           {quickMessage && (
             <div
               className={`p-3 rounded-lg text-xs font-medium flex items-center gap-2 ${
                 quickMessage.type === "success"
                   ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
+                  : quickMessage.type === "info"
+                  ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"
                   : "bg-destructive/10 text-destructive border border-destructive/20"
               }`}
             >
@@ -170,6 +215,61 @@ export default function DashboardPage() {
             </div>
           )}
         </form>
+
+        {/* Detailed Result Card */}
+        {quickResult && (
+          <div className="p-4 rounded-xl border border-border bg-card space-y-3 mt-2">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <ContentTypeIcon
+                  type={quickResult.classification?.contentType}
+                  className="h-4 w-4 text-primary"
+                />
+                <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  {quickResult.classification?.contentType}
+                </span>
+                <span className="px-2 py-0.5 rounded bg-secondary text-secondary-foreground text-xs font-bold">
+                  {quickResult.classification?.topic}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <RelevanceBadge relevance={quickResult.classification?.relevance} />
+                <StatusBadge
+                  status={quickResult.status === "Needs Review" ? "Review Required" : "New"}
+                />
+              </div>
+            </div>
+
+            <h3 className="font-semibold text-base text-foreground leading-snug">
+              {quickResult.classification?.title}
+            </h3>
+
+            {quickResult.classification?.summary && (
+              <p className="text-xs text-muted-foreground leading-relaxed line-clamp-3">
+                {quickResult.classification.summary}
+              </p>
+            )}
+
+            <div className="pt-2 border-t border-border flex items-center justify-between">
+              <span className="text-xs text-muted-foreground">
+                AI Confidence: {Math.round((quickResult.classification?.confidence || 0.85) * 100)}%
+              </span>
+
+              {(quickResult.notionRecord?.notionUrl || quickResult.existingRecord?.notionUrl) && (
+                <a
+                  href={quickResult.notionRecord?.notionUrl || quickResult.existingRecord?.notionUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-medium hover:opacity-90 transition-opacity"
+                >
+                  <span>Open in Notion</span>
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* KPI Stats Cards */}
