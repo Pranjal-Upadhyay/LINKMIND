@@ -43,10 +43,7 @@ export async function POST(req: NextRequest) {
     const messages = parseWhatsAppPayload(rawBody);
 
     if (messages.length > 0) {
-      // Process messages asynchronously in background
-      handleIncomingWhatsAppMessages(messages).catch((err) => {
-        console.error("[WhatsApp Webhook] Handler error:", err.message);
-      });
+      await handleIncomingWhatsAppMessages(messages);
     }
 
     // Always return 200 OK to Meta

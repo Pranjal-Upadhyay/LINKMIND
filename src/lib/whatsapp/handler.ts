@@ -117,12 +117,18 @@ export async function handleIncomingWhatsAppMessages(
   let skippedDuplicates = 0;
 
   const allowedNumbers = process.env.WHATSAPP_ALLOWED_NUMBERS
-    ? process.env.WHATSAPP_ALLOWED_NUMBERS.split(",").map((n) => n.trim())
+    ? process.env.WHATSAPP_ALLOWED_NUMBERS.split(",")
+        .map((n) => n.replace(/\D/g, ""))
+        .filter(Boolean)
     : null;
 
+  const pipelineTasks: Promise<unknown>[] = [];
+
   for (const message of messages) {
+    const senderDigits = (message.from || "").replace(/\D/g, "");
+
     // Check sender allowlist if configured
-    if (allowedNumbers && !allowedNumbers.includes(message.from)) {
+    if (allowedNumbers && allowedNumbers.length > 0 && !allowedNumbers.includes(senderDigits)) {
       console.warn(`[WhatsApp] Ignored message from unauthorized number: ${message.from}`);
       continue;
     }
@@ -140,18 +146,23 @@ export async function handleIncomingWhatsAppMessages(
       processedMessageIds.delete(iter.next().value!);
     }
 
-    // Process each URL in background
+    // Queue each URL for processing
     for (const url of message.urls) {
       processedUrls++;
-      // Execute asynchronously in background
-      processLinkPipeline({
-        url,
-        userNotes: `Received via WhatsApp from ${message.from}. Context: "${message.text || ""}"`,
-        sourceOverride: "WhatsApp",
-      }).catch((err) => {
-        console.error(`[WhatsApp Pipeline] Failed to process URL ${url}:`, err.message);
-      });
+      pipelineTasks.push(
+        processLinkPipeline({
+          url,
+          userNotes: `Received via WhatsApp from ${message.from}. Context: "${message.text || ""}"`,
+          sourceOverride: "WhatsApp",
+        }).catch((err) => {
+          console.error(`[WhatsApp Pipeline] Failed to process URL ${url}:`, err.message);
+        })
+      );
     }
+  }
+
+  if (pipelineTasks.length > 0) {
+    await Promise.allSettled(pipelineTasks);
   }
 
   return { processedUrls, skippedDuplicates };
