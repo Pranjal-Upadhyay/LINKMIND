@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { NotionLinkRecord, ContentType, Relevance, Status, Source } from "@/lib/notion/types";
 import { LinkCard } from "@/components/LinkCard";
+import { LinkDetailModal } from "@/components/LinkDetailModal";
 import { ContentTypeIcon, SourceBadge } from "@/components/ContentTypeIcon";
 import { RelevanceBadge, StatusBadge } from "@/components/StatusBadge";
 import { formatDate } from "@/lib/utils";
@@ -26,6 +27,7 @@ function LinksContent() {
   const [records, setRecords] = useState<NotionLinkRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<"grid" | "table">("grid");
+  const [selectedLink, setSelectedLink] = useState<NotionLinkRecord | null>(null);
 
   // Filter & Search states
   const [search, setSearch] = useState("");
@@ -342,7 +344,12 @@ function LinksContent() {
         /* Grid / Card View */
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {records.map((link) => (
-            <LinkCard key={link.id} link={link} onArchive={handleArchive} />
+            <LinkCard
+              key={link.id}
+              link={link}
+              onArchive={handleArchive}
+              onSelect={setSelectedLink}
+            />
           ))}
         </div>
       ) : (
@@ -364,16 +371,15 @@ function LinksContent() {
               </thead>
               <tbody className="divide-y divide-border">
                 {records.map((r) => (
-                  <tr key={r.id} className="hover:bg-secondary/30 transition-colors">
+                  <tr
+                    key={r.id}
+                    onClick={() => setSelectedLink(r)}
+                    className="hover:bg-secondary/50 hover:shadow-sm transition-all cursor-pointer"
+                  >
                     <td className="p-3 max-w-xs">
-                      <a
-                        href={r.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="font-medium text-foreground hover:text-primary transition-colors line-clamp-1 block"
-                      >
+                      <span className="font-medium text-foreground hover:text-primary transition-colors line-clamp-1 block">
                         {r.name}
-                      </a>
+                      </span>
                       <div className="text-[11px] text-muted-foreground line-clamp-1 mt-0.5">
                         {r.summary || r.url}
                       </div>
@@ -401,7 +407,7 @@ function LinksContent() {
                     <td className="p-3 whitespace-nowrap text-muted-foreground">
                       {formatDate(r.dateAdded)}
                     </td>
-                    <td className="p-3 whitespace-nowrap text-right">
+                    <td className="p-3 whitespace-nowrap text-right" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center justify-end gap-2">
                         {r.notionUrl && (
                           <a
@@ -430,6 +436,13 @@ function LinksContent() {
           </div>
         </div>
       )}
+
+      {/* Expanded Link Detail Popup */}
+      <LinkDetailModal
+        link={selectedLink}
+        onClose={() => setSelectedLink(null)}
+        onArchive={handleArchive}
+      />
     </div>
   );
 }

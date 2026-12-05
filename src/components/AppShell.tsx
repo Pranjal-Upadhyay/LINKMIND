@@ -24,7 +24,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     fetchPendingCount();
     const interval = setInterval(fetchPendingCount, 30000); // 30s poll for badge
-    return () => clearInterval(interval);
+    const handleSync = () => fetchPendingCount();
+    window.addEventListener("linkmind:review-updated", handleSync);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("linkmind:review-updated", handleSync);
+    };
   }, []);
 
   return (

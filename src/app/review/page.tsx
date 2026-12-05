@@ -34,6 +34,7 @@ export default function ReviewQueuePage() {
       if (res.ok) {
         const data = await res.json();
         setReviewItems(data.reviewItems || []);
+        window.dispatchEvent(new Event("linkmind:review-updated"));
       }
     } catch (err: any) {
       console.error(err);
@@ -55,6 +56,7 @@ export default function ReviewQueuePage() {
       });
       if (res.ok) {
         setReviewItems((prev) => prev.filter((r) => r.id !== item.id));
+        window.dispatchEvent(new Event("linkmind:review-updated"));
       }
     } catch (err: any) {
       alert(`Approval failed: ${err.message}`);
@@ -71,6 +73,7 @@ export default function ReviewQueuePage() {
       });
       if (res.ok) {
         setReviewItems((prev) => prev.filter((r) => r.id !== item.id));
+        window.dispatchEvent(new Event("linkmind:review-updated"));
       }
     } catch (err: any) {
       alert(`Rejection failed: ${err.message}`);
@@ -108,6 +111,7 @@ export default function ReviewQueuePage() {
       if (res.ok) {
         setReviewItems((prev) => prev.filter((r) => r.id !== editItem.id));
         setEditItem(null);
+        window.dispatchEvent(new Event("linkmind:review-updated"));
       }
     } catch (err: any) {
       alert(`Update failed: ${err.message}`);

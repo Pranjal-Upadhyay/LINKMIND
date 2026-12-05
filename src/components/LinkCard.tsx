@@ -8,11 +8,23 @@ interface LinkCardProps {
   link: NotionLinkRecord;
   onArchive?: (id: string) => void;
   onEdit?: (link: NotionLinkRecord) => void;
+  onSelect?: (link: NotionLinkRecord) => void;
 }
 
-export function LinkCard({ link, onArchive, onEdit }: LinkCardProps) {
+export function LinkCard({ link, onArchive, onSelect }: LinkCardProps) {
   return (
-    <div className="group rounded-xl border border-border bg-card p-5 hover:border-primary/40 transition-all hover:shadow-md flex flex-col justify-between">
+    <div
+      onClick={() => onSelect?.(link)}
+      role={onSelect ? "button" : undefined}
+      tabIndex={onSelect ? 0 : undefined}
+      onKeyDown={(e) => {
+        if (onSelect && (e.key === "Enter" || e.key === " ")) {
+          e.preventDefault();
+          onSelect(link);
+        }
+      }}
+      className="group rounded-xl border border-border bg-card p-5 hover:border-primary/50 hover:-translate-y-1 hover:scale-[1.015] hover:shadow-lg hover:shadow-primary/5 transition-all duration-200 flex flex-col justify-between cursor-pointer"
+    >
       <div className="space-y-3">
         {/* Header Badges */}
         <div className="flex items-center justify-between gap-2">
@@ -30,9 +42,13 @@ export function LinkCard({ link, onArchive, onEdit }: LinkCardProps) {
 
         {/* Title */}
         <h3 className="font-semibold text-base text-foreground leading-snug line-clamp-2 group-hover:text-primary transition-colors">
-          <a href={link.url} target="_blank" rel="noopener noreferrer">
-            {link.name}
-          </a>
+          {onSelect ? (
+            <span>{link.name}</span>
+          ) : (
+            <a href={link.url} target="_blank" rel="noopener noreferrer">
+              {link.name}
+            </a>
+          )}
         </h3>
 
         {/* Summary */}
@@ -62,7 +78,7 @@ export function LinkCard({ link, onArchive, onEdit }: LinkCardProps) {
           <span>{formatDate(link.dateAdded)}</span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
           {link.notionUrl && (
             <a
               href={link.notionUrl}

@@ -22,7 +22,7 @@ export async function GET() {
     return NextResponse.json({
       reviewItems: records,
       pendingJobs,
-      totalPending: records.length + pendingJobs.length,
+      totalPending: records.length,
     });
   } catch (error: any) {
     console.error("[API /api/review-queue GET] Error:", error.message);

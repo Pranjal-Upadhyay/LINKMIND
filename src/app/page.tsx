@@ -20,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { LinkCard } from "@/components/LinkCard";
+import { LinkDetailModal } from "@/components/LinkDetailModal";
 import { NotionLinkRecord } from "@/lib/notion/types";
 import { ContentTypeIcon } from "@/components/ContentTypeIcon";
 import { RelevanceBadge, StatusBadge } from "@/components/StatusBadge";
@@ -43,6 +44,7 @@ export default function DashboardPage() {
   const [quickProgressStep, setQuickProgressStep] = useState<string | null>(null);
   const [quickMessage, setQuickMessage] = useState<{ type: "success" | "error" | "info"; text: string } | null>(null);
   const [quickResult, setQuickResult] = useState<any | null>(null);
+  const [selectedLink, setSelectedLink] = useState<NotionLinkRecord | null>(null);
 
   const fetchStats = async () => {
     try {
@@ -405,7 +407,7 @@ export default function DashboardPage() {
         ) : stats?.recentActivity && stats.recentActivity.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {stats.recentActivity.map((link) => (
-              <LinkCard key={link.id} link={link} />
+              <LinkCard key={link.id} link={link} onSelect={setSelectedLink} />
             ))}
           </div>
         ) : (
@@ -418,6 +420,12 @@ export default function DashboardPage() {
           </div>
         )}
       </div>
+
+      {/* Expanded Link Detail Popup */}
+      <LinkDetailModal
+        link={selectedLink}
+        onClose={() => setSelectedLink(null)}
+      />
     </div>
   );
 }
