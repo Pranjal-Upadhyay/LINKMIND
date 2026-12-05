@@ -2,7 +2,13 @@
 const nextConfig = {
   reactStrictMode: true,
   experimental: {
-    serverComponentsExternalPackages: ["@mozilla/readability", "jsdom"],
+    serverComponentsExternalPackages: [
+      "@mozilla/readability",
+      "jsdom",
+      "@whiskeysockets/baileys",
+      "pino",
+      "qrcode",
+    ],
   },
 };
 

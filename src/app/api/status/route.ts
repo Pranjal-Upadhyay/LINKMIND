@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import { getNotionConfig, getNotionClient } from "@/lib/notion/client";
+import { ensureWhatsAppListenerBooted } from "@/lib/whatsapp/listener";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
+  ensureWhatsAppListenerBooted();
   const notionConfig = getNotionConfig();
   const groqApiKey = process.env.GROQ_API_KEY?.trim();
   const groqModel = process.env.GROQ_MODEL || "llama-3.3-70b-versatile";

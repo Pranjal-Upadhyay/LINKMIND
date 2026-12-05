@@ -31,6 +31,9 @@ yarn-error.log*
 
 # local data store
 .linkmind_inbox.json
+.linkmind_whatsapp_config.json
+.linkmind_whatsapp_seen.json
+.whatsapp_auth/
 
 # vercel
 .vercel
