@@ -101,6 +101,8 @@ export default function TopicsPage() {
         }),
       });
       if (res.ok) {
+        const data = await res.json();
+        if (data.remaining > 0) alert(data.message);
         setRenameModalOpen(false);
         setRenamingTopic(null);
         fetchTopics();
@@ -138,6 +140,8 @@ export default function TopicsPage() {
         }),
       });
       if (res.ok) {
+        const data = await res.json();
+        if (data.remaining > 0) alert(data.message);
         setMergeModalOpen(false);
         setMergeSource("");
         setMergeTarget("");

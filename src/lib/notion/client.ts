@@ -33,13 +33,20 @@ export function getNotionClient(): Client {
   return notionClientInstance;
 }
 
+/** Replace the Notion client. Only for tests. */
+export function setNotionClientForTests(client: unknown) {
+  notionClientInstance = client as Client;
+}
+
 /**
  * Execute a Notion API operation with retry logic for 429 rate limits and transient network errors.
  */
 export async function withNotionRetry<T>(
   fn: () => Promise<T>,
   retries = 3,
-  initialDelayMs = 500
+  initialDelayMs = 500,
+  // Turn off for page creation: a request that failed with a 5xx may still have been saved.
+  retryTransient = true
 ): Promise<T> {
   let attempt = 0;
   let delay = initialDelayMs;
@@ -54,6 +61,7 @@ export async function withNotionRetry<T>(
         error?.code === "rate_limited" ||
         error?.message?.includes("rate limit");
       const isTransient =
+        retryTransient &&
         error?.code === "notionhq_client_response_error" &&
         (error?.status >= 500 || error?.status === 502 || error?.status === 503);
 

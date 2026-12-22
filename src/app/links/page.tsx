@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   ExternalLink,
@@ -33,8 +33,10 @@ function LinksContent() {
   const [search, setSearch] = useState("");
   const [selectedTopic, setSelectedTopic] = useState(initialTopic);
   const [selectedContentType, setSelectedContentType] = useState<string>("");
-  const [selectedRelevance, setSelectedRelevance] = useState<string>("");
-  const [selectedStatus, setSelectedStatus] = useState<string>("");
+  const [selectedRelevance, setSelectedRelevance] = useState<string>(
+    searchParams.get("relevance") || ""
+  );
+  const [selectedStatus, setSelectedStatus] = useState<string>(searchParams.get("status") || "");
   const [selectedSource, setSelectedSource] = useState<string>("");
   const [sortBy, setSortBy] = useState("dateAdded");
   const [sortOrder, setSortOrder] = useState<"descending" | "ascending">("descending");
@@ -43,6 +45,8 @@ function LinksContent() {
   const [availableTopics, setAvailableTopics] = useState<string[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const latestRequest = useRef(0);
 
   const fetchTopicsList = async () => {
     try {
@@ -57,8 +61,11 @@ function LinksContent() {
   };
 
   const fetchLinks = async (cursor?: string) => {
+    // Filters can change while a page is loading, so ignore answers to older requests
+    const request = ++latestRequest.current;
+    const setBusy = cursor ? setLoadingMore : setLoading;
     try {
-      setLoading(true);
+      setBusy(true);
       const params = new URLSearchParams();
       if (search) params.set("search", search);
       if (selectedTopic) params.set("topic", selectedTopic);
@@ -74,13 +81,21 @@ function LinksContent() {
       if (!res.ok) throw new Error("Failed to fetch links.");
 
       const data = await res.json();
-      setRecords(data.records || []);
+      if (request !== latestRequest.current) return;
+      setRecords((prev) => {
+        if (!cursor) return data.records || [];
+        const shown = new Set(prev.map((r) => r.id));
+        return [...prev, ...(data.records || []).filter((r: NotionLinkRecord) => !shown.has(r.id))];
+      });
       setNextCursor(data.nextCursor);
       setHasMore(data.hasMore);
     } catch (err: any) {
       console.error(err);
     } finally {
-      setLoading(false);
+      if (request === latestRequest.current) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
     }
   };
 
@@ -434,6 +449,24 @@ function LinksContent() {
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+
+      {!loading && records.length > 0 && (
+        <div className="flex flex-col items-center gap-2 pt-2">
+          <div className="text-xs text-muted-foreground" aria-live="polite">
+            {hasMore ? `Showing the first ${records.length} links` : `All ${records.length} links shown`}
+          </div>
+          {hasMore && (
+            <button
+              onClick={() => nextCursor && fetchLinks(nextCursor)}
+              disabled={loadingMore}
+              className="px-4 py-2 text-xs font-medium rounded-lg border border-border bg-card text-foreground hover:bg-secondary transition-colors flex items-center gap-2 disabled:opacity-60"
+            >
+              {loadingMore && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              <span>{loadingMore ? "Loading..." : "Load more"}</span>
+            </button>
+          )}
         </div>
       )}
 

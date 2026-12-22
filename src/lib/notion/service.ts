@@ -10,7 +10,7 @@ import {
   Status,
   UpdateNotionRecordInput,
 } from "./types";
-import { normalizeUrlForComparison } from "../extractor/security";
+import { duplicateSearchTerms, normalizeUrlForComparison } from "../extractor/security";
 
 /**
  * Splits text into 2000-character chunks to satisfy Notion rich_text limits.
@@ -83,6 +83,7 @@ function mapPageToRecord(page: any): NotionLinkRecord {
     status,
     source,
     dateAdded,
+    createdAt: page.created_time,
     notionUrl: page.url,
   };
 }
@@ -224,95 +225,114 @@ export async function createNotionRecord(
     return props;
   };
 
-  try {
-    // Attempt standard creation with topic
-    const page: any = await withNotionRetry(() =>
-      client.pages.create({
-        parent: { database_id: databaseId },
-        properties: buildProperties(true),
-      })
-    );
-    return mapPageToRecord(page);
-  } catch (error: any) {
-    console.warn(
-      `[Notion] Failed to insert with topic "${input.topic}", trying fallback without topic: ${error.message}`
-    );
+  const insert = (useTopic: boolean, status?: Status) =>
+    insertPageOnce(input.url, {
+      parent: { database_id: databaseId },
+      properties: buildProperties(useTopic, status),
+    });
 
-    // Fallback: save without Topic, set Status to Review Required, preserve topic in Subtopic
+  try {
+    return mapPageToRecord(await insert(true));
+  } catch (error: any) {
+    // Only a rejected property means the page can be saved by leaving the topic out
+    if (error?.code !== "validation_error") {
+      console.error("[Notion] Could not save link:", error.message);
+      throw error;
+    }
+    console.warn(
+      `[Notion] Topic "${input.topic}" was rejected, saving without it: ${error.message}`
+    );
+    return mapPageToRecord(await insert(false, "Review Required"));
+  } finally {
+    clearRecordsCache();
+  }
+}
+
+/**
+ * Create a page without ever creating it twice. After a timeout or server error the page
+ * may already exist, so look for it before trying again.
+ */
+async function insertPageOnce(url: string, payload: any, attempts = 3): Promise<any> {
+  const client = getNotionClient();
+  const { databaseId } = getNotionConfig();
+
+  for (let attempt = 1; ; attempt++) {
     try {
-      const page: any = await withNotionRetry(() =>
-        client.pages.create({
-          parent: { database_id: databaseId },
-          properties: buildProperties(false, "Review Required"),
+      return await withNotionRetry(() => client.pages.create(payload), 3, 500, false);
+    } catch (error: any) {
+      const rejected = error?.status >= 400 && error?.status < 500 && error?.status !== 409;
+      if (rejected) throw error;
+
+      await new Promise((resolve) => setTimeout(resolve, 1500 * attempt));
+      const found: any = await withNotionRetry(() =>
+        client.databases.query({
+          database_id: databaseId,
+          filter: { property: "URL", url: { equals: url } },
+          page_size: 1,
         })
       );
-      return mapPageToRecord(page);
-    } catch (fallbackError: any) {
-      console.error("[Notion] Critical insertion error:", fallbackError);
-      throw fallbackError;
+      if (found.results?.length > 0) return found.results[0];
+      if (attempt >= attempts) throw error;
     }
   }
 }
 
 /**
- * Find whether a URL already exists in Notion (duplicate detection).
- * Compares exact URL and normalized URL.
+ * Find every saved record that points at the same resource as this URL.
  */
-export async function findDuplicateUrl(
-  targetUrl: string
-): Promise<{ isDuplicate: boolean; existingRecord?: NotionLinkRecord }> {
+export async function findRecordsByUrl(targetUrl: string): Promise<NotionLinkRecord[]> {
   const client = getNotionClient();
   const { databaseId } = getNotionConfig();
-
   const normalizedTarget = normalizeUrlForComparison(targetUrl);
+  const matches: NotionLinkRecord[] = [];
+  let cursor: string | undefined;
 
-  try {
-    // 1. Direct exact URL query in Notion
+  do {
     const response: any = await withNotionRetry(() =>
       client.databases.query({
         database_id: databaseId,
         filter: {
-          property: "URL",
-          url: {
-            equals: targetUrl,
-          },
+          or: [
+            { property: "URL", url: { equals: targetUrl } },
+            {
+              and: duplicateSearchTerms(targetUrl).map((term) => ({
+                property: "URL",
+                url: { contains: term },
+              })),
+            },
+          ],
         },
-        page_size: 1,
-      })
-    );
-
-    if (response.results && response.results.length > 0) {
-      return {
-        isDuplicate: true,
-        existingRecord: mapPageToRecord(response.results[0]),
-      };
-    }
-
-    // 2. Fetch recent records to compare normalized canonical URLs
-    const recentQuery: any = await withNotionRetry(() =>
-      client.databases.query({
-        database_id: databaseId,
         page_size: 100,
+        start_cursor: cursor,
       })
     );
-
-    for (const page of recentQuery.results || []) {
-      const existingUrl = page.properties?.URL?.url;
-      if (existingUrl) {
-        const normalizedExisting = normalizeUrlForComparison(existingUrl);
-        if (normalizedExisting === normalizedTarget) {
-          return {
-            isDuplicate: true,
-            existingRecord: mapPageToRecord(page),
-          };
-        }
+    for (const page of response.results || []) {
+      const url = page.properties?.URL?.url;
+      if (url && normalizeUrlForComparison(url) === normalizedTarget) {
+        matches.push(mapPageToRecord(page));
       }
     }
+    cursor = response.has_more ? response.next_cursor : undefined;
+  } while (cursor);
 
-    return { isDuplicate: false };
+  return matches;
+}
+
+/**
+ * Find whether a URL already exists in Notion (duplicate detection).
+ * checkFailed means Notion could not be searched, so the answer is unknown.
+ */
+export async function findDuplicateUrl(targetUrl: string): Promise<{
+  isDuplicate: boolean;
+  existingRecord?: NotionLinkRecord;
+  checkFailed?: boolean;
+}> {
+  try {
+    const [existingRecord] = await findRecordsByUrl(targetUrl);
+    return existingRecord ? { isDuplicate: true, existingRecord } : { isDuplicate: false };
   } catch (error: any) {
     console.error("[Notion] Duplicate check failed:", error.message);
-    return { isDuplicate: false };
+    return { isDuplicate: false, checkFailed: true };
   }
 }
 
@@ -428,6 +448,82 @@ export async function getNotionRecords(params: NotionQueryParams = {}): Promise<
 }
 
 /**
+ * Fetch every record that matches, following Notion's pages of 100.
+ */
+export async function getAllNotionRecords(
+  params: Omit<NotionQueryParams, "cursor" | "pageSize"> = {}
+): Promise<NotionLinkRecord[]> {
+  const all: NotionLinkRecord[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await getNotionRecords({ ...params, pageSize: 100, cursor });
+    all.push(...page.records);
+    cursor = page.hasMore && page.nextCursor ? page.nextCursor : undefined;
+  } while (cursor);
+  return all;
+}
+
+const RECORDS_TTL_MS = 60_000;
+let recordsCache: { at: number; records: Promise<NotionLinkRecord[]> } | null = null;
+
+export function clearRecordsCache() {
+  recordsCache = null;
+}
+
+/**
+ * Every link in the database, newest first. Notion returns 100 rows per request and each
+ * page needs the previous one, so read the relevance groups side by side.
+ */
+export async function getEveryRecord(fresh = false): Promise<NotionLinkRecord[]> {
+  if (!fresh && recordsCache && Date.now() - recordsCache.at < RECORDS_TTL_MS) {
+    return recordsCache.records;
+  }
+
+  const readGroup = async (select: Record<string, unknown>) => {
+    const client = getNotionClient();
+    const { databaseId } = getNotionConfig();
+    const pages: any[] = [];
+    let cursor: string | undefined;
+    do {
+      const response: any = await withNotionRetry(() =>
+        client.databases.query({
+          database_id: databaseId,
+          filter: { property: "Relevance", select } as any,
+          page_size: 100,
+          start_cursor: cursor,
+        })
+      );
+      pages.push(...(response.results || []));
+      cursor = response.has_more ? response.next_cursor : undefined;
+    } while (cursor);
+    return pages;
+  };
+
+  const records = Promise.all([
+    readGroup({ equals: "High" }),
+    readGroup({ equals: "Medium" }),
+    readGroup({ equals: "Low" }),
+    readGroup({ is_empty: true }),
+  ]).then((groups) =>
+    groups
+      .flat()
+      .map(mapPageToRecord)
+      .sort(
+        (a, b) =>
+          b.dateAdded.slice(0, 10).localeCompare(a.dateAdded.slice(0, 10)) ||
+          (b.createdAt || "").localeCompare(a.createdAt || "")
+      )
+  );
+
+  const entry = { at: Date.now(), records };
+  recordsCache = entry;
+  records.catch(() => {
+    if (recordsCache === entry) recordsCache = null;
+  });
+  return records;
+}
+
+/**
  * Update an existing Notion record.
  */
 export async function updateNotionRecord(
@@ -503,6 +599,7 @@ export async function updateNotionRecord(
     })
   );
 
+  clearRecordsCache();
   return mapPageToRecord(updatedPage);
 }
 
@@ -517,13 +614,14 @@ export async function archiveNotionRecord(pageId: string): Promise<boolean> {
       archived: true,
     })
   );
+  clearRecordsCache();
   return true;
 }
 
 /**
  * Retrieve high-level dashboard statistics and topic breakdown.
  */
-export async function getDashboardStats(): Promise<{
+export async function getDashboardStats(fresh = false): Promise<{
   totalLinks: number;
   addedToday: number;
   highRelevanceCount: number;
@@ -532,19 +630,7 @@ export async function getDashboardStats(): Promise<{
   topics: NotionTopicStats[];
   recentActivity: NotionLinkRecord[];
 }> {
-  const client = getNotionClient();
-  const { databaseId } = getNotionConfig();
-
-  // Query up to 100 recent pages to calculate live stats
-  const response: any = await withNotionRetry(() =>
-    client.databases.query({
-      database_id: databaseId,
-      page_size: 100,
-      sorts: [{ property: "Date Added", direction: "descending" }],
-    })
-  );
-
-  const records: NotionLinkRecord[] = (response.results || []).map(mapPageToRecord);
+  const records = await getEveryRecord(fresh);
 
   const todayStr = new Date().toISOString().split("T")[0];
 

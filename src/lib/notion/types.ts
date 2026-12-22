@@ -34,6 +34,7 @@ export interface NotionLinkRecord {
   status: Status;
   source: Source;
   dateAdded: string; // ISO date
+  createdAt?: string; // ISO timestamp, orders links added on the same day
   notionUrl?: string;
 }
 

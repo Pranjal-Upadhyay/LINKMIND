@@ -46,10 +46,10 @@ export default function DashboardPage() {
   const [quickResult, setQuickResult] = useState<any | null>(null);
   const [selectedLink, setSelectedLink] = useState<NotionLinkRecord | null>(null);
 
-  const fetchStats = async () => {
+  const fetchStats = async (fresh = false) => {
     try {
       setLoading(true);
-      const res = await fetch("/api/stats");
+      const res = await fetch(fresh ? "/api/stats?fresh=1" : "/api/stats");
       if (res.ok) {
         const data = await res.json();
         setStats(data);
@@ -102,7 +102,7 @@ export default function DashboardPage() {
         setQuickUrl("");
       }
 
-      fetchStats();
+      fetchStats(true);
     } catch (err: any) {
       setQuickMessage({
         type: "error",
@@ -128,7 +128,7 @@ export default function DashboardPage() {
         </div>
 
         <button
-          onClick={fetchStats}
+          onClick={() => fetchStats(true)}
           disabled={loading}
           className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-border bg-card text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors self-start md:self-auto"
         >
@@ -301,7 +301,10 @@ export default function DashboardPage() {
         </div>
 
         {/* High Relevance */}
-        <div className="rounded-xl border border-border bg-card p-4 space-y-1">
+        <Link
+          href="/links?relevance=High"
+          className="rounded-xl border border-border bg-card p-4 space-y-1 hover:border-violet-400 transition-colors block"
+        >
           <div className="flex items-center justify-between text-violet-600 dark:text-violet-400 text-xs font-medium">
             <span>High Relevance</span>
             <TrendingUp className="h-4 w-4" />
@@ -309,8 +312,11 @@ export default function DashboardPage() {
           <div className="text-2xl font-bold text-foreground">
             {loading ? "…" : stats?.highRelevanceCount ?? 0}
           </div>
-          <div className="text-[11px] text-muted-foreground">Key insights</div>
-        </div>
+          <div className="text-[11px] text-muted-foreground flex items-center gap-1">
+            <span>Most useful to you</span>
+            <ArrowRight className="h-3 w-3" />
+          </div>
+        </Link>
 
         {/* Pending Review */}
         <Link

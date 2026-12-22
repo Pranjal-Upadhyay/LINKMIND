@@ -1,11 +1,12 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { getDashboardStats } from "@/lib/notion/service";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
-    const stats = await getDashboardStats();
+    const stats = await getDashboardStats(req.nextUrl.searchParams.has("fresh"));
     return NextResponse.json(stats);
   } catch (error: any) {
     console.error("[API /api/stats] Error:", error.message);

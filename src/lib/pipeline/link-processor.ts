@@ -9,6 +9,7 @@ import {
   getExistingTopicOptions,
 } from "../notion/service";
 import { NotionLinkRecord, Source, Status } from "../notion/types";
+import { decideReview } from "../review/rules";
 import { createJob, updateJob, JobStatus } from "../storage/inbox-store";
 
 export interface PipelineProgressCallback {
@@ -112,19 +113,16 @@ export async function processLinkPipeline(
 
     // Step 8: Calculate relevance and evaluate review conditions
     notify(8, "Calculating relevance and confidence scores");
-    let needsReview = false;
-    let reviewReason = "";
-
-    if (!extracted.isAccessible) {
-      needsReview = true;
-      reviewReason = `Content was inaccessible (${extracted.notes || "auth wall / network restriction"}). Retained for manual review.`;
-    } else if (classification.confidence < 0.75) {
-      needsReview = true;
-      reviewReason = `Low AI confidence (${Math.round(classification.confidence * 100)}%). Requires human confirmation.`;
-    } else if (newTopicSuggested) {
-      // Flag new topics for quick review
-      reviewReason = `New topic "${finalTopic}" proposed.`;
-    }
+    const decision = decideReview({
+      accessible: extracted.isAccessible,
+      gone: false, // someone just shared it, so keep it even if it does not open
+      usedAI: classification.usedAI,
+      confidence: classification.confidence,
+      relevance: classification.relevance,
+    });
+    classification.relevance = decision.relevance;
+    let needsReview = decision.action === "hold";
+    let reviewReason = decision.reason;
 
     // Step 9: Detect duplicates
     notify(9, "Checking for existing duplicate links in Notion");
@@ -155,6 +153,11 @@ export async function processLinkPipeline(
         needsReview: true,
         reviewReason: "Resource already exists in your Notion database.",
       };
+    }
+
+    if (duplicateCheck.checkFailed) {
+      needsReview = true;
+      reviewReason = "Notion could not be searched, so this may already be saved.";
     }
 
     // Step 10: Save to Notion (or stage if skipNotionInsert is set)

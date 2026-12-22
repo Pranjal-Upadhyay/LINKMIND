@@ -34,13 +34,22 @@ export function parseTwitterUrl(rawUrl: string): { handle?: string; tweetId?: st
   }
 }
 
+/**
+ * Address of X's public lookup for a post. X answers 404 for addresses that end in
+ * /video/1 or /photo/1, so ask by post id instead of passing on the shared address.
+ */
+export function twitterOembedUrl(rawUrl: string): string {
+  const tweetId = parseTwitterUrl(rawUrl)?.tweetId;
+  const post = tweetId ? `https://twitter.com/i/status/${tweetId}` : rawUrl;
+  return `https://publish.twitter.com/oembed?url=${encodeURIComponent(post)}`;
+}
+
 export async function extractTwitterPost(rawUrl: string): Promise<ExtractedTwitterData | null> {
   const parsed = parseTwitterUrl(rawUrl);
   if (!parsed) return null;
 
   try {
-    const oembedUrl = `https://publish.twitter.com/oembed?url=${encodeURIComponent(rawUrl)}`;
-    const res = await fetch(oembedUrl, {
+    const res = await fetch(twitterOembedUrl(rawUrl), {
       signal: AbortSignal.timeout(5000),
       headers: { "User-Agent": "LinkMind/1.0" },
     });

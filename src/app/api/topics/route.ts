@@ -2,12 +2,43 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   addTopicOption,
   getDashboardStats,
+  getAllNotionRecords,
+  getEveryRecord,
   getExistingTopicOptions,
-  getNotionRecords,
   updateNotionRecord,
 } from "@/lib/notion/service";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+/** Move every link from one topic to another, stopping before the request times out. */
+async function moveLinks(fromTopic: string, toTopic: string) {
+  const deadline = Date.now() + 45_000;
+  const queue = await getAllNotionRecords({ topic: fromTopic });
+  let updatedCount = 0;
+  let failedCount = 0;
+
+  const worker = async () => {
+    while (queue.length > 0 && Date.now() < deadline) {
+      const record = queue.shift()!;
+      try {
+        await updateNotionRecord(record.id, { topic: toTopic });
+        updatedCount++;
+      } catch (e: any) {
+        failedCount++;
+        console.warn(`[Move Topic] Failed to update link ${record.id}:`, e.message);
+      }
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+
+  const remaining = queue.length + failedCount;
+  return {
+    updatedCount,
+    remaining,
+    note: remaining > 0 ? ` ${remaining} are left. Run it again to finish.` : "",
+  };
+}
 
 export async function GET() {
   try {
@@ -28,8 +59,8 @@ export async function GET() {
       });
     });
 
-    // Populate sample links for each topic from recent activity
-    stats.recentActivity.forEach((link) => {
+    // Populate sample links for each topic, newest first
+    (await getEveryRecord()).forEach((link) => {
       if (link.topic && topicsMap.has(link.topic)) {
         const item = topicsMap.get(link.topic)!;
         if (item.sampleLinks.length < 3) {
@@ -88,29 +119,15 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      // Fetch all links belonging to sourceTopic
-      const { records } = await getNotionRecords({
-        topic: sourceTopic,
-        pageSize: 100,
-      });
-
-      let updatedCount = 0;
-      for (const rec of records) {
-        try {
-          await updateNotionRecord(rec.id, { topic: targetTopic });
-          updatedCount++;
-        } catch (e: any) {
-          console.warn(`[Merge Topic] Failed to update link ${rec.id}:`, e.message);
-        }
-      }
-
       // Ensure target topic option exists in schema
       await addTopicOption(targetTopic);
+      const { updatedCount, remaining, note } = await moveLinks(sourceTopic, targetTopic);
 
       return NextResponse.json({
         success: true,
-        message: `Merged ${updatedCount} links from "${sourceTopic}" into "${targetTopic}".`,
+        message: `Merged ${updatedCount} links from "${sourceTopic}" into "${targetTopic}".${note}`,
         updatedCount,
+        remaining,
       });
     }
 
@@ -126,25 +143,13 @@ export async function POST(req: NextRequest) {
 
       await addTopicOption(newName.trim());
 
-      const { records } = await getNotionRecords({
-        topic: oldName,
-        pageSize: 100,
-      });
-
-      let updatedCount = 0;
-      for (const rec of records) {
-        try {
-          await updateNotionRecord(rec.id, { topic: newName.trim() });
-          updatedCount++;
-        } catch (e: any) {
-          console.warn(`[Rename Topic] Failed to update link ${rec.id}:`, e.message);
-        }
-      }
+      const { updatedCount, remaining, note } = await moveLinks(oldName, newName.trim());
 
       return NextResponse.json({
         success: true,
-        message: `Renamed "${oldName}" to "${newName}" across ${updatedCount} links.`,
+        message: `Renamed "${oldName}" to "${newName}" across ${updatedCount} links.${note}`,
         updatedCount,
+        remaining,
       });
     }
 

@@ -11,7 +11,7 @@ Send links via the web dashboard, **1-Tap iPhone/Android Share Sheet**, or **Zer
 - **Smart Content Extraction**
   - **GitHub**: Fetches repo metadata, stars, language, topics, and README via GitHub API.
   - **Articles & Docs**: Extracts clean body text and author metadata using Mozilla Readability + JSDOM (with SSRF protection).
-  - **YouTube & X/Twitter**: Pulls public metadata via oEmbed and safely flags restricted/inaccessible links for review.
+  - **YouTube & X/Twitter**: Pulls public metadata via oEmbed and safely handles restricted/inaccessible links.
 - **Dynamic AI Taxonomy (Groq LLM)**
   - Summarizes content and assigns `Content Type`, `Topic`, `Subtopic`, `Relevance`, and `AI Confidence`.
   - Automatically reuses existing Notion topics or registers new ones when a new subject appears.
@@ -48,6 +48,7 @@ Send links via the web dashboard, **1-Tap iPhone/Android Share Sheet**, or **Zer
    NOTION_DATABASE_ID=your_notion_database_id
    GROQ_API_KEY=gsk_...
    GROQ_MODEL=openai/gpt-oss-120b
+   LINKMIND_PROFILE="One sentence about you"   # optional: decides what counts as High relevance
    ```
 
 3. **Run the development server**

@@ -17,14 +17,14 @@ export function getAIProvider(): AIProvider {
  */
 export async function classifyContent(
   context: ClassificationContext
-): Promise<AIClassificationResult & { providerUsed: string }> {
+): Promise<AIClassificationResult & { providerUsed: string; usedAI: boolean }> {
   const groqApiKey = process.env.GROQ_API_KEY?.trim();
 
   if (groqApiKey) {
     try {
       const groqProvider = new GroqAIProvider(groqApiKey);
       const result = await groqProvider.classify(context);
-      return { ...result, providerUsed: "Groq LLM" };
+      return { ...result, providerUsed: "Groq LLM", usedAI: true };
     } catch (err: any) {
       console.warn(
         `[AI Classification] Groq provider failed (${err.message}). Falling back to heuristic engine.`
@@ -34,5 +34,5 @@ export async function classifyContent(
 
   const fallback = new HeuristicAIProvider();
   const result = await fallback.classify(context);
-  return { ...result, providerUsed: "Heuristic Engine (Groq Key Unset/Unavailable)" };
+  return { ...result, providerUsed: "Heuristic Engine (Groq Key Unset/Unavailable)", usedAI: false };
 }

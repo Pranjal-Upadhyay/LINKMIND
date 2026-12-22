@@ -7,6 +7,10 @@ import {
 } from "./types";
 import { canonicalizeTopicName } from "./fallback";
 
+// What counts as important. Override with LINKMIND_PROFILE to change what is marked High.
+const DEFAULT_PROFILE =
+  "An early-career backend and full-stack developer (Java, Spring Boot, Kafka, SQL, React, Next.js) who wants to prepare for interviews, grow their career and learn AI engineering.";
+
 const CANDIDATE_MODELS = [
   "openai/gpt-oss-120b",
   "qwen/qwen3.8-27b",
@@ -48,6 +52,13 @@ Topic Guidelines:
 3. Only suggest a NEW topic if the subject is genuinely distinct and does not belong to any existing category.
 4. Keep topic names concise, professional, and in Title Case (e.g., "AI Agents", "Spring Boot", "Distributed Systems", "Cloud Infrastructure").
 5. Set "suggestNewTopic": true ONLY if the topic is not in the existing topics list.
+
+RELEVANCE (judge it for this reader, not in general):
+Reader: ${process.env.LINKMIND_PROFILE?.trim() || DEFAULT_PROFILE}
+- "High": directly helps them get a job, prepare for interviews, or learn or build with the skills above.
+- "Medium": useful background for a developer, but nothing they need to act on.
+- "Low": entertainment, personal, shopping, news, or unrelated to their goals.
+Be strict. Most links are Medium or Low.
 
 SUMMARY QUALITY:
 Write a thorough, high-value 2-3 sentence summary that clearly explains what this resource teaches or does, the core concepts or techniques (e.g., model abliteration, residual stream direction, refusal suppression), and who would benefit from it. Never output a brief tagline or slogan like "It's simpler than you think".
@@ -96,8 +107,9 @@ ${context.bodySnippet ? `Content snippet:\n${context.bodySnippet.slice(0, 3500)}
           model: modelToAttempt,
           response_format: { type: "json_object" },
           temperature: 0.1,
-          max_tokens: 1024,
-        });
+          max_tokens: 2048,
+          ...(modelToAttempt.startsWith("openai/gpt-oss") ? { reasoning_effort: "low" } : {}),
+        } as Parameters<typeof this.client.chat.completions.create>[0] & { stream?: false });
 
         const rawJson = chatCompletion.choices[0]?.message?.content || "{}";
         const parsedData = JSON.parse(rawJson);
@@ -127,10 +139,18 @@ ${context.bodySnippet ? `Content snippet:\n${context.bodySnippet.slice(0, 3500)}
           err?.code === "model_not_found" ||
           err?.message?.includes("model") ||
           err?.message?.includes("does not exist");
+        // A rate limit or an unusable answer from one model says nothing about the next
+        const canTryNext =
+          isModelNotFound ||
+          err?.status === 429 ||
+          err?.status >= 500 ||
+          err?.name === "ZodError" ||
+          err instanceof SyntaxError ||
+          err?.code === "json_validate_failed";
 
-        if (isModelNotFound) {
+        if (canTryNext) {
           console.warn(
-            `[Groq AI Provider] Model "${modelToAttempt}" not available. Trying next candidate model...`
+            `[Groq AI Provider] Model "${modelToAttempt}" could not answer (${err?.status || err?.name}). Trying next candidate model...`
           );
           continue;
         }

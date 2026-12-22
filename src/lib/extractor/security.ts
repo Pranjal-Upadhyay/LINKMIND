@@ -54,6 +54,24 @@ export function normalizeUrlForComparison(rawUrl: string): string {
     // Sort query params for consistent hashing
     parsed.searchParams.sort();
 
+    // The same post, video or repository can be shared under many addresses
+    const host = parsed.hostname.replace(/^(mobile|m)\./, "");
+    if (host === "x.com" || host === "twitter.com") {
+      const tweet = parsed.pathname.match(/\/status(?:es)?\/(\d+)/);
+      if (tweet) return `https://x.com/status/${tweet[1]}`;
+    }
+    if (host === "youtu.be" || host === "youtube.com") {
+      const video =
+        host === "youtu.be"
+          ? parsed.pathname.split("/")[1]
+          : parsed.searchParams.get("v") ||
+            parsed.pathname.match(/^\/(?:shorts|live|embed)\/([^/]+)/)?.[1];
+      if (video) return `https://youtube.com/watch?v=${video}`;
+    }
+    if (host === "github.com") {
+      parsed.pathname = parsed.pathname.toLowerCase().replace(/\.git\/?$/, "");
+    }
+
     // Remove trailing slash from pathname if length > 1
     let pathname = parsed.pathname;
     if (pathname.length > 1 && pathname.endsWith("/")) {
@@ -67,6 +85,25 @@ export function normalizeUrlForComparison(rawUrl: string): string {
     return parsed.toString();
   } catch {
     return rawUrl.trim().toLowerCase();
+  }
+}
+
+/**
+ * Text that every address of the same resource contains, used to narrow a Notion search
+ * before comparing normalized URLs.
+ */
+export function duplicateSearchTerms(rawUrl: string): string[] {
+  try {
+    const parsed = new URL(normalizeUrlForComparison(rawUrl));
+    const tweet = parsed.pathname.match(/^\/status\/(\d+)$/);
+    if (parsed.hostname === "x.com" && tweet) return [tweet[1]];
+    const video = parsed.searchParams.get("v");
+    if (parsed.hostname === "youtube.com" && video) return [video];
+    return parsed.pathname.length > 1
+      ? [parsed.hostname, parsed.pathname]
+      : [parsed.hostname];
+  } catch {
+    return [rawUrl.trim()];
   }
 }
 
