@@ -11,6 +11,7 @@ import {
   getDashboardStats,
 } from "../src/lib/notion/service";
 import { decideReview, isPlaceholderUrl } from "../src/lib/review/rules";
+import { handleIncomingWhatsAppMessages, parseWhatsAppPayload } from "../src/lib/whatsapp/handler";
 
 process.env.NOTION_API_KEY = "test";
 process.env.NOTION_DATABASE_ID = "test-db";
@@ -177,4 +178,36 @@ test("review rules", () => {
   assert.equal(decideReview({ ...facts, confidence: 0.3 }).relevance, "Medium");
   assert.ok(isPlaceholderUrl("https://your-domain.com/x") && isPlaceholderUrl("http://localhost:3000"));
   assert.ok(!isPlaceholderUrl("https://yourstory.com/x"));
+});
+
+const waPayload = (messages: any[]) => ({ entry: [{ changes: [{ value: { messages } }] }] });
+
+test("WhatsApp: links in text and in photo captions are both found", () => {
+  const found = parseWhatsAppPayload(
+    waPayload([
+      { from: "1", id: "t", type: "text", text: { body: "see https://a.com/x." } },
+      { from: "1", id: "i", type: "image", image: { caption: "https://b.com/y" } },
+      { from: "1", id: "s", type: "sticker", sticker: {} },
+    ])
+  );
+  assert.deepEqual(found.map((m) => m.urls), [["https://a.com/x"], ["https://b.com/y"], []]);
+});
+
+test("WhatsApp: a failed link is reported and tried again on Meta's retry", async () => {
+  const msgs = parseWhatsAppPayload(waPayload([{ from: "1", id: "retry-1", type: "text", text: { body: "https://a.com/z" } }]));
+  let calls = 0;
+  const flaky: any = async () => {
+    calls++;
+    if (calls === 1) throw new Error("Notion is down");
+  };
+  assert.equal((await handleIncomingWhatsAppMessages(msgs, flaky)).failedUrls, 1);
+  assert.deepEqual(await handleIncomingWhatsAppMessages(msgs, flaky), { processedUrls: 1, skippedDuplicates: 0, failedUrls: 0 });
+  assert.equal((await handleIncomingWhatsAppMessages(msgs, flaky)).skippedDuplicates, 1);
+  assert.equal(calls, 2);
+});
+
+test("WhatsApp: private addresses are skipped, not retried", async () => {
+  const msgs = parseWhatsAppPayload(waPayload([{ from: "1", id: "local-1", type: "text", text: { body: "http://localhost:3000/x" } }]));
+  const never: any = async () => assert.fail("should not be processed");
+  assert.deepEqual(await handleIncomingWhatsAppMessages(msgs, never), { processedUrls: 0, skippedDuplicates: 0, failedUrls: 0 });
 });

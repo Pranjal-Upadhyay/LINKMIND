@@ -3,6 +3,7 @@ import { processLinkPipeline } from "@/lib/pipeline/link-processor";
 import { isValidUrl, isSafeExternalUrl } from "@/lib/extractor/security";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
   try {
@@ -50,6 +51,10 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       success: true,
+      // One line a phone shortcut can show as its notification
+      message: result.isDuplicate
+        ? `Already in LinkMind: ${result.existingRecord?.name || targetUrl}`
+        : `Saved to LinkMind: ${result.classification.title}`,
       data: result,
     });
   } catch (error: any) {

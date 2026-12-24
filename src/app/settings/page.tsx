@@ -564,7 +564,7 @@ export default function SettingsPage() {
               </button>
             </div>
             <p className="text-[11px] text-muted-foreground">
-              Local Wi-Fi: <code className="font-mono text-primary">http://192.168.29.249:3000/api/process</code> • Cellular/Anywhere: use Cloudflare Tunnel or Vercel URL.
+              Use your public <code className="font-mono text-primary">https://</code> address here. It works on any Wi-Fi or mobile data, even with your laptop off. An address like <code className="font-mono">192.168.x.x</code> stops working when your laptop&apos;s address changes.
             </p>
           </div>
 
@@ -586,7 +586,7 @@ export default function SettingsPage() {
                     <li>Body JSON: <code className="font-mono text-foreground font-semibold">{`{"url": Shortcut Input, "sourceOverride": "WhatsApp"}`}</code></li>
                   </ul>
                 </li>
-                <li>Add action <strong>Show Notification</strong>: <code className="font-mono text-foreground">&quot;Saved to LinkMind! ✅&quot;</code>.</li>
+                <li>Add action <strong>Get Dictionary Value</strong> for <code className="font-mono text-foreground">message</code>, then <strong>Show Notification</strong> with that value, so you see whether it really saved.</li>
               </ol>
             </div>
 

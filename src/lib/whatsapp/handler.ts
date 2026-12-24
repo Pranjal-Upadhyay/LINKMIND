@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { isSafeExternalUrl, isValidUrl } from "../extractor/security";
 import { processLinkPipeline } from "../pipeline/link-processor";
 
 // In-memory set to prevent duplicate webhook event processing
@@ -86,6 +87,9 @@ export function parseWhatsAppPayload(payload: any): IncomingWhatsAppMessage[] {
           let textContent = "";
           if (msg.type === "text" && msg.text?.body) {
             textContent = msg.text.body;
+          } else {
+            // Links are often shared as the caption of a photo, video or document
+            textContent = msg[msg.type]?.caption || "";
           }
 
           const urls = extractUrlsFromText(textContent);
@@ -111,9 +115,11 @@ export function parseWhatsAppPayload(payload: any): IncomingWhatsAppMessage[] {
  * Processes incoming WhatsApp messages asynchronously.
  */
 export async function handleIncomingWhatsAppMessages(
-  messages: IncomingWhatsAppMessage[]
-): Promise<{ processedUrls: number; skippedDuplicates: number }> {
+  messages: IncomingWhatsAppMessage[],
+  processLink: typeof processLinkPipeline = processLinkPipeline
+): Promise<{ processedUrls: number; skippedDuplicates: number; failedUrls: number }> {
   let processedUrls = 0;
+  let failedUrls = 0;
   let skippedDuplicates = 0;
 
   const allowedNumbers = process.env.WHATSAPP_ALLOWED_NUMBERS
@@ -148,13 +154,20 @@ export async function handleIncomingWhatsAppMessages(
 
     // Queue each URL for processing
     for (const url of message.urls) {
+      if (!isValidUrl(url) || !isSafeExternalUrl(url).safe) {
+        console.warn("[WhatsApp] Skipped a link that is not a public web address.");
+        continue;
+      }
       processedUrls++;
       pipelineTasks.push(
-        processLinkPipeline({
+        processLink({
           url,
           userNotes: `Received via WhatsApp from ${message.from}. Context: "${message.text || ""}"`,
           sourceOverride: "WhatsApp",
         }).catch((err) => {
+          failedUrls++;
+          // Forget the message so Meta's retry is processed instead of being skipped as a repeat
+          processedMessageIds.delete(message.id);
           console.error(`[WhatsApp Pipeline] Failed to process URL ${url}:`, err.message);
         })
       );
@@ -165,5 +178,5 @@ export async function handleIncomingWhatsAppMessages(
     await Promise.allSettled(pipelineTasks);
   }
 
-  return { processedUrls, skippedDuplicates };
+  return { processedUrls, skippedDuplicates, failedUrls };
 }

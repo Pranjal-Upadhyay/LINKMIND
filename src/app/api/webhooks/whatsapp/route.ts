@@ -6,6 +6,7 @@ import {
 } from "@/lib/whatsapp/handler";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 /**
  * Meta WhatsApp Cloud API Verification GET request.
@@ -43,10 +44,18 @@ export async function POST(req: NextRequest) {
     const messages = parseWhatsAppPayload(rawBody);
 
     if (messages.length > 0) {
-      await handleIncomingWhatsAppMessages(messages);
+      const result = await handleIncomingWhatsAppMessages(messages);
+      console.log(
+        `[WhatsApp Webhook] messages=${messages.length} links=${result.processedUrls} failed=${result.failedUrls} repeats=${result.skippedDuplicates}`
+      );
+
+      // A non-200 makes Meta send the message again later. Links that were already
+      // saved are caught by the duplicate check, so nothing is added twice.
+      if (result.failedUrls > 0) {
+        return NextResponse.json({ status: "RETRY", failed: result.failedUrls }, { status: 500 });
+      }
     }
 
-    // Always return 200 OK to Meta
     return NextResponse.json({ status: "EVENT_RECEIVED", received: messages.length });
   } catch (error: any) {
     console.error("[WhatsApp Webhook] Parsing error:", error.message);
